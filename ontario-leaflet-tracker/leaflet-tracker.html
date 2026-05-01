@@ -1,0 +1,1391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Ontario Leaflet Tracker</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; height: 100vh; overflow: hidden; }
+
+    /* ── Setup ───────────────────────────────────────────────── */
+    #setup {
+      position: fixed; inset: 0; z-index: 9999;
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .setup-card {
+      background: white; border-radius: 20px; padding: 36px;
+      max-width: 520px; width: 100%; box-shadow: 0 24px 64px rgba(0,0,0,0.4);
+    }
+    .setup-logo { text-align: center; margin-bottom: 28px; }
+    .setup-logo .em { font-size: 52px; display: block; }
+    .setup-logo h1 { font-size: 24px; font-weight: 800; color: #0f172a; margin-top: 8px; }
+    .setup-logo p  { color: #64748b; font-size: 14px; margin-top: 6px; line-height: 1.5; }
+
+    .step-label {
+      font-size: 11px; font-weight: 800; letter-spacing: .07em;
+      text-transform: uppercase; color: #94a3b8; margin-bottom: 14px;
+    }
+    .step-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 22px; height: 22px; border-radius: 50%;
+      background: #0f172a; color: white; font-size: 11px; font-weight: 800;
+      margin-right: 6px;
+    }
+
+    .sql-block {
+      background: #0f172a; border-radius: 10px; padding: 14px 16px;
+      font-family: 'SF Mono', 'Fira Code', monospace; font-size: 11px;
+      color: #7dd3fc; line-height: 1.7; max-height: 160px; overflow-y: auto;
+      margin: 10px 0;
+    }
+    .copy-btn {
+      width: 100%; padding: 9px; border-radius: 8px;
+      border: 1.5px solid #e2e8f0; background: white;
+      font-size: 13px; font-weight: 600; color: #374151;
+      cursor: pointer; transition: all .15s; margin-bottom: 18px;
+    }
+    .copy-btn:hover { border-color: #94a3b8; background: #f8fafc; }
+    .copy-btn.copied { border-color: #22c55e; color: #166534; background: #f0fdf4; }
+
+    .field { margin-bottom: 14px; }
+    .field label {
+      display: block; font-size: 12px; font-weight: 700; color: #374151;
+      margin-bottom: 5px; text-transform: uppercase; letter-spacing: .04em;
+    }
+    .field input {
+      width: 100%; padding: 10px 13px; border: 2px solid #e2e8f0;
+      border-radius: 9px; font-size: 14px; outline: none; font-family: inherit;
+      transition: border-color .15s; color: #0f172a;
+    }
+    .field input:focus { border-color: #3b82f6; }
+    .field input.error { border-color: #ef4444; }
+    .field-hint { font-size: 11px; color: #94a3b8; margin-top: 4px; line-height: 1.5; }
+
+    .btn-primary {
+      width: 100%; padding: 13px; border-radius: 10px; border: none;
+      background: #2563eb; color: white; font-size: 15px; font-weight: 700;
+      cursor: pointer; transition: background .15s; margin-top: 6px;
+    }
+    .btn-primary:hover { background: #1d4ed8; }
+
+    /* ── Header ──────────────────────────────────────────────── */
+    #header {
+      height: 56px; background: #0f172a; color: white;
+      display: flex; align-items: center; padding: 0 14px; gap: 10px;
+      position: relative; z-index: 100; box-shadow: 0 2px 8px rgba(0,0,0,.3); flex-shrink: 0;
+    }
+    #header h1 { font-size: 14px; font-weight: 700; white-space: nowrap; }
+    #header .spacer { flex: 1; min-width: 0; }
+
+    #live-dot {
+      display: flex; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 700; white-space: nowrap;
+      padding: 4px 9px; border-radius: 20px; background: #1e293b;
+    }
+    #live-dot .dot {
+      width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+    }
+    #live-dot.live   .dot { background: #22c55e; box-shadow: 0 0 0 2px rgba(34,197,94,.3); }
+    #live-dot.off    .dot { background: #ef4444; }
+    #live-dot.wait   .dot { background: #f59e0b; }
+
+    .progress-wrap {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 11px; color: #94a3b8; white-space: nowrap;
+    }
+    .prog-bar { width: 90px; height: 6px; background: #334155; border-radius: 3px; overflow: hidden; }
+    .prog-fill { height: 100%; background: #22c55e; border-radius: 3px; transition: width .4s; }
+
+    .hdr-btn {
+      padding: 5px 10px; border-radius: 7px; border: 1.5px solid #334155;
+      background: transparent; color: #cbd5e1; font-size: 11px; font-weight: 600;
+      cursor: pointer; transition: all .15s; white-space: nowrap; flex-shrink: 0;
+    }
+    .hdr-btn:hover { border-color: #64748b; color: white; }
+
+    /* ── Layout ──────────────────────────────────────────────── */
+    #app { display: flex; height: calc(100vh - 56px); }
+
+    /* ── Sidebar ─────────────────────────────────────────────── */
+    #sidebar {
+      width: 260px; background: white; border-right: 1px solid #e2e8f0;
+      overflow-y: auto; flex-shrink: 0; display: flex; flex-direction: column;
+      box-shadow: 2px 0 8px rgba(0,0,0,.06);
+    }
+
+    .stats-row { display: grid; grid-template-columns: repeat(3,1fr); border-bottom: 1px solid #f1f5f9; }
+    .stat-cell { padding: 12px 6px; text-align: center; border-right: 1px solid #f1f5f9; }
+    .stat-cell:last-child { border-right: none; }
+    .stat-n { font-size: 22px; font-weight: 800; color: #0f172a; line-height: 1; }
+    .stat-n.blue { color: #3b82f6; }
+    .stat-n.green { color: #22c55e; }
+    .stat-l { font-size: 9px; color: #94a3b8; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; margin-top: 3px; }
+
+    .sec { font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: .07em; padding: 12px 14px 7px; }
+    .div { height: 1px; background: #f1f5f9; }
+
+    /* Tools */
+    .tools { padding: 0 10px 10px; display: flex; flex-direction: column; gap: 5px; }
+    .tool {
+      display: flex; align-items: center; gap: 9px; padding: 9px 11px;
+      border-radius: 9px; border: 2px solid #e2e8f0; background: white;
+      cursor: pointer; font-size: 12px; font-weight: 600; color: #374151;
+      transition: all .15s; text-align: left;
+    }
+    .tool:hover { border-color: #94a3b8; background: #f8fafc; }
+    .tool.active { border-color: #3b82f6; background: #eff6ff; color: #1d4ed8; }
+    .tool-ic { font-size: 17px; flex-shrink: 0; line-height: 1; }
+    .tool-sub { font-size: 10px; color: #94a3b8; font-weight: 400; margin-top: 1px; }
+    .tool.active .tool-sub { color: #93c5fd; }
+
+    /* Teams */
+    .team-row {
+      display: flex; align-items: center; gap: 9px;
+      padding: 8px 12px; cursor: pointer; border-radius: 8px;
+      margin: 2px 7px; transition: background .15s;
+    }
+    .team-row:hover { background: #f8fafc; }
+    .team-row.active { background: #eff6ff; outline: 2px solid #bfdbfe; outline-offset: -2px; }
+    .team-sw { width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; }
+    .team-nm { font-size: 12px; font-weight: 600; color: #1e293b; flex: 1; }
+    .team-ct { font-size: 10px; color: #94a3b8; }
+
+    .add-team-btn {
+      display: block; width: calc(100% - 20px); margin: 2px 10px 10px;
+      padding: 8px; border-radius: 8px; border: 2px dashed #e2e8f0;
+      background: white; color: #94a3b8; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all .15s;
+    }
+    .add-team-btn:hover { border-color: #94a3b8; color: #64748b; }
+
+    /* Filter */
+    .pills { display: flex; gap: 5px; padding: 0 10px 10px; flex-wrap: wrap; }
+    .pill {
+      padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 700;
+      cursor: pointer; border: 2px solid #e2e8f0; background: white; color: #64748b;
+      transition: all .15s;
+    }
+    .pill:hover { border-color: #94a3b8; }
+    .pill.active { border-color: #3b82f6; background: #eff6ff; color: #1d4ed8; }
+
+    /* Legend */
+    .legend { padding: 0 14px 14px; }
+    .leg-item { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #64748b; padding: 3px 0; }
+    .leg-line { width: 28px; height: 4px; border-radius: 2px; flex-shrink: 0; }
+
+    /* Shortcuts */
+    .shortcuts { padding: 0 14px 16px; font-size: 11px; color: #94a3b8; line-height: 1.9; }
+    kbd { background: #f1f5f9; padding: 1px 5px; border-radius: 3px; color: #374151; font-size: 10px; }
+
+    /* ── Map ─────────────────────────────────────────────────── */
+    #map-wrap { flex: 1; position: relative; min-width: 0; }
+    #map { width: 100%; height: 100%; }
+
+    #draw-hint {
+      position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+      background: rgba(15,23,42,.85); backdrop-filter: blur(4px);
+      color: white; padding: 9px 18px; border-radius: 9px;
+      font-size: 12px; font-weight: 500; z-index: 200;
+      pointer-events: none; display: none; white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0,0,0,.3);
+    }
+
+    /* ── Info Panel ──────────────────────────────────────────── */
+    #info-panel {
+      position: absolute; bottom: 18px; right: 14px;
+      width: 300px; background: white; border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0,0,0,.18); padding: 18px;
+      z-index: 500; display: none; animation: su .2s ease;
+    }
+    #info-panel.open { display: block; }
+    @keyframes su { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+
+    .inf-title { font-size: 15px; font-weight: 800; color: #0f172a; }
+    .inf-meta  { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+    .inf-dot   { width: 11px; height: 11px; border-radius: 50%; }
+    .inf-team  { font-size: 11px; color: #64748b; font-weight: 600; }
+    .close-x   { background: none; border: none; font-size: 20px; color: #94a3b8; cursor: pointer; padding: 0 0 0 8px; }
+    .close-x:hover { color: #374151; }
+
+    .sbadge {
+      display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px;
+      border-radius: 10px; font-size: 10px; font-weight: 800;
+    }
+    .s-planned  { background: #fef3c7; color: #92400e; }
+    .s-progress { background: #dbeafe; color: #1e40af; }
+    .s-done     { background: #dcfce7; color: #166534; }
+
+    .inf-notes {
+      width: 100%; padding: 8px 11px; border: 2px solid #e2e8f0; border-radius: 8px;
+      font-size: 12px; resize: none; outline: none; font-family: inherit;
+      margin: 12px 0; transition: border-color .15s;
+    }
+    .inf-notes:focus { border-color: #3b82f6; }
+
+    .act-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .act {
+      padding: 9px; border-radius: 8px; border: none;
+      font-size: 12px; font-weight: 700; cursor: pointer; transition: filter .15s;
+    }
+    .act:hover { filter: brightness(.93); }
+    .act-blue  { background: #dbeafe; color: #1d4ed8; }
+    .act-green { background: #dcfce7; color: #166534; }
+    .act-gray  { background: #f1f5f9; color: #374151; border: 1.5px solid #e2e8f0; }
+    .act-red   { background: #fee2e2; color: #991b1b; }
+
+    /* ── Modals ──────────────────────────────────────────────── */
+    .mo {
+      position: fixed; inset: 0; background: rgba(15,23,42,.5);
+      backdrop-filter: blur(3px); display: none; align-items: center;
+      justify-content: center; z-index: 8000; padding: 16px;
+    }
+    .mo.open { display: flex; }
+    .mo-box {
+      background: white; border-radius: 18px; padding: 26px;
+      max-width: 410px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,.3);
+      animation: su .18s ease; max-height: 90vh; overflow-y: auto;
+    }
+    .mo-box h2 { font-size: 17px; font-weight: 800; color: #0f172a; margin-bottom: 18px; }
+    .mo-field { margin-bottom: 14px; }
+    .mo-field label {
+      display: block; font-size: 11px; font-weight: 700; color: #374151;
+      margin-bottom: 5px; text-transform: uppercase; letter-spacing: .04em;
+    }
+    .mo-field input, .mo-field select, .mo-field textarea {
+      width: 100%; padding: 9px 12px; border: 2px solid #e2e8f0;
+      border-radius: 8px; font-size: 13px; outline: none; font-family: inherit;
+      transition: border-color .15s; color: #0f172a;
+    }
+    .mo-field input:focus, .mo-field select:focus, .mo-field textarea:focus { border-color: #3b82f6; }
+    .mo-field input.error { border-color: #ef4444; }
+    .mo-btns { display: flex; gap: 9px; margin-top: 20px; }
+    .mo-btn { padding: 10px 18px; border-radius: 8px; border: none; font-size: 13px; font-weight: 700; cursor: pointer; transition: filter .15s; flex: 1; }
+    .mo-btn:hover { filter: brightness(.93); }
+    .mo-btn-p { background: #2563eb; color: white; }
+    .mo-btn-c { background: #f1f5f9; color: #374151; }
+
+    /* Color picker */
+    .color-grid { display: grid; grid-template-columns: repeat(6,1fr); gap: 7px; margin-top: 8px; }
+    .csw {
+      width: 34px; height: 34px; border-radius: 50%; cursor: pointer;
+      border: 3px solid transparent; transition: border-color .15s, transform .1s;
+    }
+    .csw:hover { transform: scale(1.1); }
+    .csw.sel { border-color: #0f172a; transform: scale(1.1); }
+
+    /* Share modal */
+    .share-url {
+      width: 100%; padding: 9px 12px; background: #f8fafc;
+      border: 2px solid #e2e8f0; border-radius: 8px;
+      font-size: 11px; font-family: 'SF Mono', monospace;
+      color: #374151; word-break: break-all; line-height: 1.5;
+      margin: 8px 0 12px; user-select: all; cursor: text;
+    }
+
+    /* ── Toast ───────────────────────────────────────────────── */
+    #toast {
+      position: fixed; bottom: 24px; left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      background: #0f172a; color: white; padding: 10px 20px;
+      border-radius: 9px; font-size: 13px; font-weight: 600;
+      z-index: 9999; opacity: 0; pointer-events: none;
+      transition: opacity .25s, transform .25s;
+      box-shadow: 0 4px 16px rgba(0,0,0,.25);
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── Mobile ──────────────────────────────────────────────── */
+    @media (max-width: 640px) {
+      #sidebar { display: none; }
+      #info-panel { left: 10px; right: 10px; width: auto; bottom: 12px; }
+      .progress-wrap { display: none; }
+      #header h1 { font-size: 13px; }
+    }
+
+    /* Scrollbar */
+    #sidebar::-webkit-scrollbar { width: 3px; }
+    #sidebar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 2px; }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════
+     SETUP
+══════════════════════════════════════════════ -->
+<div id="setup">
+  <div class="setup-card">
+    <div class="setup-logo">
+      <span class="em">🗺️</span>
+      <h1>Ontario Leaflet Tracker</h1>
+      <p>Real-time shared map for your whole team.<br>Set up once, share a link — everyone's in sync.</p>
+    </div>
+
+    <!-- Step 1: SQL -->
+    <div class="step-label"><span class="step-num">1</span> Run this in your Supabase SQL Editor</div>
+    <div class="sql-block" id="sql-preview">create table teams (
+  id uuid default gen_random_uuid() primary key,
+  name text not null, color text not null,
+  created_at timestamptz default now()
+);
+create table zones (
+  id uuid default gen_random_uuid() primary key,
+  type text, path jsonb, label text,
+  team_id uuid references teams(id) on delete set null,
+  status text default 'planned', notes text default '',
+  created_at timestamptz default now()
+);
+create table pins (
+  id uuid default gen_random_uuid() primary key,
+  lat float, lng float, label text default '',
+  notes text default '',
+  team_id uuid references teams(id) on delete set null,
+  created_at timestamptz default now()
+);
+alter table teams enable row level security;
+alter table zones  enable row level security;
+alter table pins   enable row level security;
+create policy "open" on teams for all using (true) with check (true);
+create policy "open" on zones  for all using (true) with check (true);
+create policy "open" on pins   for all using (true) with check (true);
+alter publication supabase_realtime add table teams;
+alter publication supabase_realtime add table zones;
+alter publication supabase_realtime add table pins;
+insert into teams (name, color) values
+  ('Team Blue','#2563EB'),('Team Red','#DC2626'),
+  ('Team Green','#16A34A'),('Team Orange','#EA580C');</div>
+    <button class="copy-btn" id="copy-sql-btn" onclick="copySql()">📋 Copy SQL</button>
+
+    <!-- Step 2: Credentials -->
+    <div class="step-label"><span class="step-num">2</span> Enter your Supabase credentials</div>
+    <div class="field">
+      <label>Supabase Project URL</label>
+      <input type="text" id="sb-url" placeholder="https://xxxx.supabase.co" autocomplete="off" />
+      <div class="field-hint">Dashboard → Project Settings → API → Project URL</div>
+    </div>
+    <div class="field">
+      <label>Supabase Anon Key</label>
+      <input type="password" id="sb-key" placeholder="eyJhbGci…" autocomplete="off" />
+      <div class="field-hint">Dashboard → Project Settings → API → anon public key</div>
+    </div>
+
+    <!-- Step 3: Google Maps -->
+    <div class="step-label" style="margin-top:4px"><span class="step-num">3</span> Google Maps API Key</div>
+    <div class="field">
+      <label>Maps API Key</label>
+      <input type="password" id="gm-key" placeholder="AIza…" autocomplete="off" />
+      <div class="field-hint">console.cloud.google.com → Enable "Maps JavaScript API"</div>
+    </div>
+
+    <button class="btn-primary" onclick="launch()">Launch App →</button>
+
+    <div style="text-align:center; margin-top:12px">
+      <button onclick="launch(true)" style="background:none;border:none;color:#94a3b8;font-size:12px;cursor:pointer;text-decoration:underline">
+        Demo mode (no credentials needed)
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════
+     MAIN APP
+══════════════════════════════════════════════ -->
+<div id="main-app" style="display:none; flex-direction:column; height:100vh;">
+
+  <div id="header">
+    <span style="font-size:18px">📋</span>
+    <h1>Ontario Leaflet Tracker</h1>
+    <div class="spacer"></div>
+    <div id="live-dot" class="wait">
+      <div class="dot"></div>
+      <span id="live-lbl">Connecting…</span>
+    </div>
+    <div class="progress-wrap" style="margin-left:10px;">
+      <span id="hdr-stats">0 / 0</span>
+      <div class="prog-bar"><div class="prog-fill" id="hdr-fill" style="width:0%"></div></div>
+      <span id="hdr-pct">0%</span>
+    </div>
+    <button class="hdr-btn" onclick="openShare()" title="Share map link with your team">🔗 Share</button>
+    <button class="hdr-btn" onclick="exportData()">💾 Export</button>
+    <label class="hdr-btn" style="cursor:pointer">
+      📂 Import
+      <input type="file" accept=".json" onchange="importData(event)" style="display:none">
+    </label>
+  </div>
+
+  <div id="app">
+
+    <div id="sidebar">
+      <div class="stats-row">
+        <div class="stat-cell"><div class="stat-n" id="s-total">0</div><div class="stat-l">Total</div></div>
+        <div class="stat-cell"><div class="stat-n blue" id="s-active">0</div><div class="stat-l">Active</div></div>
+        <div class="stat-cell"><div class="stat-n green" id="s-done">0</div><div class="stat-l">Done</div></div>
+      </div>
+
+      <div class="div"></div>
+      <div class="sec">✏️ Drawing Tools</div>
+      <div class="tools">
+        <button class="tool active" id="tool-select" onclick="setMode('select')">
+          <span class="tool-ic">☝️</span>
+          <div><div>Select &amp; Edit</div><div class="tool-sub">Click any item on the map</div></div>
+        </button>
+        <button class="tool" id="tool-street" onclick="setMode('street')">
+          <span class="tool-ic">🛣️</span>
+          <div><div>Draw Street</div><div class="tool-sub">Trace along a road  [S]</div></div>
+        </button>
+        <button class="tool" id="tool-area" onclick="setMode('area')">
+          <span class="tool-ic">🏘️</span>
+          <div><div>Draw Area / Zone</div><div class="tool-sub">Outline a neighbourhood  [A]</div></div>
+        </button>
+        <button class="tool" id="tool-pin" onclick="setMode('pin')">
+          <span class="tool-ic">📍</span>
+          <div><div>Drop Pin</div><div class="tool-sub">Mark a corner, market, etc.  [P]</div></div>
+        </button>
+      </div>
+
+      <div class="div"></div>
+      <div class="sec">👥 Teams</div>
+      <div id="teams-list"></div>
+      <button class="add-team-btn" onclick="openTeamModal()">+ Add Team</button>
+
+      <div class="div"></div>
+      <div class="sec">🔍 Filter</div>
+      <div class="pills">
+        <span class="pill active" onclick="setFilter('all',this)">All</span>
+        <span class="pill" onclick="setFilter('planned',this)">📋 Planned</span>
+        <span class="pill" onclick="setFilter('in-progress',this)">⚡ Active</span>
+        <span class="pill" onclick="setFilter('completed',this)">✅ Done</span>
+      </div>
+
+      <div class="div"></div>
+      <div class="sec">📖 Legend</div>
+      <div class="legend">
+        <div class="leg-item">
+          <div class="leg-line" style="background:repeating-linear-gradient(90deg,#6b7280 0,#6b7280 5px,transparent 5px,transparent 9px)"></div>Planned (dashed)
+        </div>
+        <div class="leg-item"><div class="leg-line" style="background:#3b82f6"></div>In Progress</div>
+        <div class="leg-item"><div class="leg-line" style="background:#d1d5db"></div>✅ Completed</div>
+        <div class="leg-item"><span style="font-size:14px;margin-right:2px">📍</span>Pin drop</div>
+      </div>
+
+      <div class="div"></div>
+      <div class="shortcuts">
+        <strong style="color:#64748b">Shortcuts</strong><br>
+        <kbd>S</kbd> Street &nbsp;<kbd>A</kbd> Area &nbsp;<kbd>P</kbd> Pin<br>
+        <kbd>Esc</kbd> Cancel &nbsp;<kbd>Del</kbd> Delete selected
+      </div>
+    </div>
+
+    <!-- Map -->
+    <div id="map-wrap">
+      <div id="map"></div>
+      <div id="draw-hint"></div>
+
+      <!-- Info panel -->
+      <div id="info-panel">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start">
+          <div>
+            <div class="inf-title" id="inf-label">—</div>
+            <div class="inf-meta">
+              <div class="inf-dot" id="inf-dot"></div>
+              <span class="inf-team" id="inf-team"></span>
+              <span class="sbadge s-planned" id="inf-badge">📋 Planned</span>
+            </div>
+          </div>
+          <button class="close-x" onclick="closeInfo()">×</button>
+        </div>
+        <textarea class="inf-notes" id="inf-notes" rows="2"
+          placeholder="Add notes…" oninput="saveNotes()"></textarea>
+        <div class="act-grid">
+          <button class="act act-blue"  onclick="setStatus('in-progress')">⚡ In Progress</button>
+          <button class="act act-green" onclick="setStatus('completed')">✅ Mark Done</button>
+          <button class="act act-gray"  onclick="openZoneModal('edit')">✏️ Edit</button>
+          <button class="act act-red"   onclick="deleteSelected()">🗑️ Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Zone modal -->
+<div class="mo" id="zone-modal">
+  <div class="mo-box">
+    <h2 id="zm-title">📍 Name This Zone</h2>
+    <div class="mo-field"><label>Name *</label><input type="text" id="zm-label" placeholder="e.g. Main St, Zone A…"/></div>
+    <div class="mo-field"><label>Assign to Team</label><select id="zm-team"></select></div>
+    <div class="mo-field">
+      <label>Status</label>
+      <select id="zm-status">
+        <option value="planned">📋 Planned</option>
+        <option value="in-progress">⚡ In Progress</option>
+        <option value="completed">✅ Completed</option>
+      </select>
+    </div>
+    <div class="mo-btns">
+      <button class="mo-btn mo-btn-c" onclick="closeZoneModal()">Cancel</button>
+      <button class="mo-btn mo-btn-p" onclick="saveZone()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Pin modal -->
+<div class="mo" id="pin-modal">
+  <div class="mo-box">
+    <h2>📍 Drop a Pin</h2>
+    <div class="mo-field"><label>Label (optional)</label><input type="text" id="pm-label" placeholder="e.g. Community Centre, Market…"/></div>
+    <div class="mo-field"><label>Assign to Team</label><select id="pm-team"></select></div>
+    <div class="mo-field"><label>Notes</label><textarea id="pm-notes" rows="2" placeholder="Any notes…"></textarea></div>
+    <div class="mo-btns">
+      <button class="mo-btn mo-btn-c" onclick="closePinModal()">Cancel</button>
+      <button class="mo-btn mo-btn-p" onclick="savePin()">Drop Pin</button>
+    </div>
+  </div>
+</div>
+
+<!-- Team modal -->
+<div class="mo" id="team-modal">
+  <div class="mo-box">
+    <h2>👥 Add Team</h2>
+    <div class="mo-field"><label>Team Name *</label><input type="text" id="tm-name" placeholder="e.g. North Squad…"/></div>
+    <div class="mo-field"><label>Team Colour</label><div class="color-grid" id="tm-colors"></div></div>
+    <div class="mo-btns">
+      <button class="mo-btn mo-btn-c" onclick="closeTeamModal()">Cancel</button>
+      <button class="mo-btn mo-btn-p" onclick="saveTeam()">Add Team</button>
+    </div>
+  </div>
+</div>
+
+<!-- Share modal -->
+<div class="mo" id="share-modal">
+  <div class="mo-box">
+    <h2>🔗 Share with Your Team</h2>
+    <p style="font-size:13px;color:#64748b;line-height:1.6;margin-bottom:12px">
+      Anyone who opens this link will see the same live map. No sign-in needed — just share and go.
+    </p>
+    <div class="mo-field"><label>Your shareable link</label></div>
+    <div class="share-url" id="share-url-display"></div>
+    <button class="mo-btn mo-btn-p" style="margin-bottom:8px" onclick="copyShareLink()">📋 Copy Link</button>
+    <button class="mo-btn mo-btn-c" onclick="document.getElementById('share-modal').classList.remove('open')">Close</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- Supabase SDK -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+
+<script>
+// ══════════════════════════════════════════════════════════
+// CONSTANTS
+// ══════════════════════════════════════════════════════════
+const PALETTE = [
+  '#2563EB','#DC2626','#16A34A','#EA580C',
+  '#7C3AED','#CA8A04','#0891B2','#BE185D',
+  '#0D9488','#9333EA','#C2410C','#1D4ED8'
+];
+
+const STATUS = {
+  planned:      { cls:'s-planned',  label:'📋 Planned' },
+  'in-progress':{ cls:'s-progress', label:'⚡ In Progress' },
+  completed:    { cls:'s-done',     label:'✅ Done' }
+};
+
+const SQL_FULL = `-- Run in Supabase SQL Editor
+create table teams (
+  id uuid default gen_random_uuid() primary key,
+  name text not null, color text not null,
+  created_at timestamptz default now()
+);
+create table zones (
+  id uuid default gen_random_uuid() primary key,
+  type text, path jsonb, label text,
+  team_id uuid references teams(id) on delete set null,
+  status text default 'planned', notes text default '',
+  created_at timestamptz default now()
+);
+create table pins (
+  id uuid default gen_random_uuid() primary key,
+  lat float, lng float, label text default '',
+  notes text default '',
+  team_id uuid references teams(id) on delete set null,
+  created_at timestamptz default now()
+);
+alter table teams enable row level security;
+alter table zones  enable row level security;
+alter table pins   enable row level security;
+create policy "open" on teams for all using (true) with check (true);
+create policy "open" on zones  for all using (true) with check (true);
+create policy "open" on pins   for all using (true) with check (true);
+alter publication supabase_realtime add table teams;
+alter publication supabase_realtime add table zones;
+alter publication supabase_realtime add table pins;
+insert into teams (name, color) values
+  ('Team Blue','#2563EB'),('Team Red','#DC2626'),
+  ('Team Green','#16A34A'),('Team Orange','#EA580C');`;
+
+// ══════════════════════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════════════════════
+let S = {
+  zones: [], teams: [], pins: [],
+  activeTeam: null,
+  mode: 'select', filter: 'all',
+  selectedId: null, selectedType: null,  // 'zone' or 'pin'
+  pendingOvr: null, pendingPinLatLng: null,
+  pickedColor: PALETTE[0],
+  cfg: null,   // { su, sk, gm }
+};
+
+// Track my own DB mutations to skip echoed realtime events
+const myOps = new Map();
+function trackOp(id) {
+  if (myOps.has(id)) clearTimeout(myOps.get(id));
+  myOps.set(id, setTimeout(() => myOps.delete(id), 5000));
+}
+function isMyOp(id) { return myOps.has(id); }
+
+let db, map, dm;
+
+// ══════════════════════════════════════════════════════════
+// SETUP & LAUNCH
+// ══════════════════════════════════════════════════════════
+function launch(demo = false) {
+  let cfg;
+  if (demo) {
+    cfg = { su: '', sk: '', gm: '' };
+  } else {
+    const su = document.getElementById('sb-url').value.trim();
+    const sk = document.getElementById('sb-key').value.trim();
+    const gm = document.getElementById('gm-key').value.trim();
+
+    let ok = true;
+    ['sb-url','sb-key','gm-key'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el.value.trim()) { el.classList.add('error'); ok = false; }
+    });
+    if (!ok) { showToast('Please fill in all fields'); return; }
+    cfg = { su, sk, gm };
+    localStorage.setItem('lt-cfg', btoa(JSON.stringify(cfg)));
+  }
+  S.cfg = cfg;
+  document.getElementById('setup').style.display = 'none';
+  document.getElementById('main-app').style.display = 'flex';
+
+  if (demo) { initDemo(); return; }
+
+  db = window.supabase.createClient(cfg.su, cfg.sk);
+  loadData().then(() => loadGoogleMaps(cfg.gm));
+}
+
+// Check for pre-filled config in URL hash (share link)
+function checkHash() {
+  const h = location.hash;
+  if (!h.startsWith('#cfg=')) return false;
+  try {
+    const cfg = JSON.parse(atob(h.slice(5)));
+    document.getElementById('sb-url').value = cfg.su || '';
+    document.getElementById('sb-key').value = cfg.sk || '';
+    document.getElementById('gm-key').value = cfg.gm || '';
+    // Auto-launch after brief delay so DOM is ready
+    setTimeout(() => launch(), 100);
+    return true;
+  } catch(e) { return false; }
+}
+
+// ══════════════════════════════════════════════════════════
+// DATA LOADING
+// ══════════════════════════════════════════════════════════
+async function loadData() {
+  try {
+    const [{ data: teams }, { data: zones }, { data: pins }] = await Promise.all([
+      db.from('teams').select('*').order('created_at'),
+      db.from('zones').select('*').order('created_at'),
+      db.from('pins').select('*').order('created_at'),
+    ]);
+    S.teams = (teams || []).map(teamFromDB);
+    S.zones = (zones || []).map(zoneFromDB);
+    S.pins  = (pins  || []).map(pinFromDB);
+    S.activeTeam = S.teams[0]?.id || null;
+  } catch(e) {
+    showToast('⚠️ Could not load data — check your Supabase credentials');
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+// GOOGLE MAPS
+// ══════════════════════════════════════════════════════════
+function loadGoogleMaps(key) {
+  window.initMap = initMap;
+  const s = document.createElement('script');
+  s.src = `https://maps.googleapis.com/maps/api/js?key=${key}&libraries=drawing&callback=initMap`;
+  s.async = true; s.defer = true;
+  document.head.appendChild(s);
+}
+
+function initMap() {
+  map = new google.maps.Map(document.getElementById('map'), {
+    center: { lat: 44.2, lng: -79.5 },
+    zoom: 8,
+    gestureHandling: 'greedy',
+    mapTypeControl: true,
+    mapTypeControlOptions: { position: google.maps.ControlPosition.TOP_RIGHT },
+    fullscreenControl: false,
+    streetViewControl: true,
+    styles: [{ featureType:'poi', stylers:[{ visibility:'off' }] }]
+  });
+
+  dm = new google.maps.drawing.DrawingManager({
+    drawingMode: null, drawingControl: false
+  });
+  dm.setMap(map);
+
+  google.maps.event.addListener(dm, 'polylinecomplete', ovr => {
+    S.pendingOvr = { type:'street', ovr }; ovr.setMap(null);
+    openZoneModal('add');
+  });
+  google.maps.event.addListener(dm, 'polygoncomplete', ovr => {
+    S.pendingOvr = { type:'area', ovr }; ovr.setMap(null);
+    openZoneModal('add');
+  });
+
+  // Click on map to drop pin
+  map.addListener('click', e => {
+    if (S.mode !== 'pin') return;
+    S.pendingPinLatLng = { lat: e.latLng.lat(), lng: e.latLng.lng() };
+    openPinModal();
+  });
+
+  renderTeams();
+  renderAllZones();
+  renderAllPins();
+  updateStats();
+  subscribeRealtime();
+}
+
+function initDemo() {
+  document.getElementById('map').innerHTML = `
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;
+      height:100%;background:linear-gradient(135deg,#e0f2fe,#e0e7ff);color:#475569;text-align:center;padding:24px">
+      <div style="font-size:72px">🗺️</div>
+      <h3 style="font-size:20px;font-weight:800;color:#1e293b;margin-top:14px">Demo Mode</h3>
+      <p style="max-width:300px;margin-top:8px;font-size:14px;line-height:1.6">
+        Enter real credentials to enable the interactive map and real-time sync.
+      </p>
+      <button onclick="document.getElementById('setup').style.display='flex';document.getElementById('main-app').style.display='none';"
+        style="margin-top:18px;padding:11px 22px;background:#2563eb;color:white;border:none;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer">
+        Enter Credentials
+      </button>
+    </div>`;
+  S.teams = [
+    { id:'1', name:'Team Blue',   color:'#2563EB' },
+    { id:'2', name:'Team Red',    color:'#DC2626' },
+    { id:'3', name:'Team Green',  color:'#16A34A' },
+    { id:'4', name:'Team Orange', color:'#EA580C' },
+  ];
+  S.activeTeam = '1';
+  renderTeams(); updateStats();
+}
+
+// ══════════════════════════════════════════════════════════
+// REALTIME SUBSCRIPTIONS
+// ══════════════════════════════════════════════════════════
+function subscribeRealtime() {
+  setLive('wait');
+
+  db.channel('lt-sync')
+    .on('postgres_changes', { event:'*', schema:'public', table:'zones' }, handleZoneChange)
+    .on('postgres_changes', { event:'*', schema:'public', table:'pins'  }, handlePinChange)
+    .on('postgres_changes', { event:'*', schema:'public', table:'teams' }, handleTeamChange)
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED')    setLive('live');
+      if (status === 'CHANNEL_ERROR') setLive('off');
+      if (status === 'TIMED_OUT')     setLive('off');
+    });
+}
+
+function handleZoneChange({ eventType, new: n, old: o }) {
+  if (eventType === 'INSERT') {
+    if (isMyOp(n.id)) return;
+    const z = zoneFromDB(n); S.zones.push(z); renderZone(z); updateStats();
+  } else if (eventType === 'UPDATE') {
+    if (isMyOp(n.id)) return;
+    const z = S.zones.find(z => z.id === n.id);
+    if (!z) return;
+    Object.assign(z, zoneFromDB(n));
+    if (z._ovr)    z._ovr.setMap(null);
+    if (z._marker) z._marker.setMap(null);
+    z._ovr = null; z._marker = null;
+    renderZone(z);
+    if (S.selectedId === z.id) selectItem(z.id, 'zone');
+    updateStats();
+  } else if (eventType === 'DELETE') {
+    const z = S.zones.find(z => z.id === o.id);
+    if (z) { if (z._ovr) z._ovr.setMap(null); if (z._marker) z._marker.setMap(null); }
+    S.zones = S.zones.filter(z => z.id !== o.id);
+    if (S.selectedId === o.id) closeInfo();
+    updateStats();
+  }
+}
+
+function handlePinChange({ eventType, new: n, old: o }) {
+  if (eventType === 'INSERT') {
+    if (isMyOp(n.id)) return;
+    const p = pinFromDB(n); S.pins.push(p); renderPin(p); updateStats();
+  } else if (eventType === 'DELETE') {
+    const p = S.pins.find(p => p.id === o.id);
+    if (p?._marker) p._marker.setMap(null);
+    S.pins = S.pins.filter(p => p.id !== o.id);
+    if (S.selectedId === o.id) closeInfo();
+  }
+}
+
+function handleTeamChange({ eventType, new: n }) {
+  if (eventType === 'INSERT') {
+    if (isMyOp(n.id)) return;
+    S.teams.push(teamFromDB(n)); renderTeams();
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+// DRAWING MODE
+// ══════════════════════════════════════════════════════════
+function setMode(mode) {
+  S.mode = mode;
+  ['select','street','area','pin'].forEach(m =>
+    document.getElementById(`tool-${m}`).classList.toggle('active', m === mode));
+
+  const hint = document.getElementById('draw-hint');
+  if (!dm) { hint.style.display = 'none'; return; }
+
+  const team  = S.teams.find(t => t.id === S.activeTeam);
+  const c     = team?.color || '#2563EB';
+
+  if (mode === 'street') {
+    dm.setOptions({ drawingMode: google.maps.drawing.OverlayType.POLYLINE,
+      polylineOptions: { strokeColor:c, strokeWeight:5, strokeOpacity:.85 } });
+    hint.textContent = '🛣️ Click to add points along the road · Double-click to finish · Esc to cancel';
+    hint.style.display = 'block';
+  } else if (mode === 'area') {
+    dm.setOptions({ drawingMode: google.maps.drawing.OverlayType.POLYGON,
+      polygonOptions: { strokeColor:c, fillColor:c, strokeWeight:2, fillOpacity:.2 } });
+    hint.textContent = '🏘️ Click to outline the area · Double-click to close · Esc to cancel';
+    hint.style.display = 'block';
+  } else if (mode === 'pin') {
+    dm.setOptions({ drawingMode: null });
+    hint.textContent = '📍 Tap anywhere on the map to drop a pin';
+    hint.style.display = 'block';
+  } else {
+    dm.setOptions({ drawingMode: null });
+    hint.style.display = 'none';
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+// ZONES — render
+// ══════════════════════════════════════════════════════════
+function renderAllZones() {
+  S.zones.forEach(z => { if (z._ovr) z._ovr.setMap(null); if (z._marker) z._marker.setMap(null); z._ovr=null; z._marker=null; });
+  S.zones.forEach(renderZone);
+}
+
+function renderZone(z) {
+  if (!map) return;
+  const team  = S.teams.find(t => t.id === z.teamId);
+  const color = team?.color || '#6b7280';
+  const done  = z.status === 'completed';
+  const sc    = done ? '#9ca3af' : color;
+  const show  = S.filter === 'all' || S.filter === z.status;
+  const m     = show ? map : null;
+
+  let ovr;
+  if (z.type === 'street') {
+    const dash = z.status === 'planned';
+    ovr = new google.maps.Polyline({
+      path: z.path, strokeColor: sc,
+      strokeOpacity: dash ? 0 : (done ? .55 : .95),
+      strokeWeight: 5,
+      icons: dash ? [{ icon:{ path:'M 0,-1 0,1', strokeOpacity:.9, scale:4, strokeColor:sc }, offset:'0', repeat:'18px' }] : [],
+      map: m, zIndex: done ? 1 : 3
+    });
+  } else {
+    ovr = new google.maps.Polygon({
+      paths: z.path, strokeColor: sc,
+      strokeOpacity: done ? .5 : .85, strokeWeight: 2,
+      fillColor: sc, fillOpacity: done ? .1 : (z.status==='planned' ? .15 : .28),
+      map: m, zIndex: done ? 1 : 3
+    });
+  }
+  ovr.addListener('click', () => selectItem(z.id, 'zone'));
+  z._ovr = ovr;
+
+  // Completion checkmark
+  if (z._marker) { z._marker.setMap(null); z._marker = null; }
+  if (done) {
+    const pos = centerOf(z.path);
+    const mk  = new google.maps.Marker({
+      position: pos, map: m,
+      icon: {
+        url: svgToDataUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26"><circle cx="13" cy="13" r="12" fill="#22c55e" stroke="white" stroke-width="2.5"/><path d="M8 13l3.5 3.5 7-7" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`),
+        scaledSize: new google.maps.Size(26,26), anchor: new google.maps.Point(13,13)
+      },
+      title: z.label, zIndex: 10
+    });
+    mk.addListener('click', () => selectItem(z.id, 'zone'));
+    z._marker = mk;
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+// PINS — render
+// ══════════════════════════════════════════════════════════
+function renderAllPins() { S.pins.forEach(renderPin); }
+
+function renderPin(p) {
+  if (!map) return;
+  const team  = S.teams.find(t => t.id === p.teamId);
+  const color = team?.color || '#f59e0b';
+  const show  = S.filter === 'all';
+  const mk = new google.maps.Marker({
+    position: { lat: p.lat, lng: p.lng },
+    map: show ? map : null,
+    title: p.label || 'Pin',
+    icon: {
+      url: svgToDataUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="28" height="36" viewBox="0 0 28 36"><path d="M14 0C6.27 0 0 6.27 0 14c0 10.5 14 22 14 22s14-11.5 14-22C28 6.27 21.73 0 14 0z" fill="${color}"/><circle cx="14" cy="14" r="6" fill="white"/></svg>`),
+      scaledSize: new google.maps.Size(28,36), anchor: new google.maps.Point(14,36)
+    },
+    zIndex: 20
+  });
+  mk.addListener('click', () => selectItem(p.id, 'pin'));
+  p._marker = mk;
+}
+
+// ══════════════════════════════════════════════════════════
+// SELECTION
+// ══════════════════════════════════════════════════════════
+function selectItem(id, type) {
+  S.selectedId   = id;
+  S.selectedType = type;
+
+  let item, team, status, label, notes;
+  if (type === 'zone') {
+    item  = S.zones.find(z => z.id === id); if (!item) return;
+    team  = S.teams.find(t => t.id === item.teamId);
+    status = item.status; label = item.label; notes = item.notes;
+  } else {
+    item  = S.pins.find(p => p.id === id); if (!item) return;
+    team  = S.teams.find(t => t.id === item.teamId);
+    status = null; label = item.label || 'Pin'; notes = item.notes;
+  }
+
+  document.getElementById('inf-label').textContent = label || '—';
+  document.getElementById('inf-team').textContent  = team?.name || '—';
+  document.getElementById('inf-dot').style.background = team?.color || '#888';
+  document.getElementById('inf-notes').value = notes || '';
+
+  const badge = document.getElementById('inf-badge');
+  if (type === 'zone') {
+    const sm = STATUS[status] || STATUS.planned;
+    badge.className = `sbadge ${sm.cls}`; badge.textContent = sm.label; badge.style.display='';
+  } else {
+    badge.style.display = 'none';
+  }
+
+  // Show/hide zone-only buttons
+  const zoneOnly = ['act-blue','act-green'].map(c => document.querySelector(`.act.${c}`));
+  const editBtn  = document.querySelector('.act.act-gray');
+  if (type === 'pin') { zoneOnly.forEach(b => b.style.display='none'); editBtn.style.display='none'; }
+  else { zoneOnly.forEach(b => b.style.display=''); editBtn.style.display=''; }
+
+  document.getElementById('info-panel').classList.add('open');
+
+  // Highlight
+  S.zones.forEach(z => z._ovr?.setOptions(z.type==='street'
+    ? { strokeWeight:5, zIndex: z.status==='completed'?1:3 }
+    : { strokeWeight:2, zIndex: z.status==='completed'?1:3 }));
+  if (type === 'zone') {
+    item._ovr?.setOptions(item.type==='street'
+      ? { strokeWeight:9, zIndex:10 }
+      : { strokeWeight:4, zIndex:10 });
+  }
+}
+
+function closeInfo() {
+  S.selectedId = null; S.selectedType = null;
+  document.getElementById('info-panel').classList.remove('open');
+  S.zones.forEach(z => z._ovr?.setOptions(z.type==='street'
+    ? { strokeWeight:5, zIndex:z.status==='completed'?1:3 }
+    : { strokeWeight:2, zIndex:z.status==='completed'?1:3 }));
+}
+
+// ══════════════════════════════════════════════════════════
+// ZONE CRUD
+// ══════════════════════════════════════════════════════════
+function openZoneModal(mode) {
+  document.getElementById('zm-title').textContent = mode==='add' ? '📍 Name This Zone' : '✏️ Edit Zone';
+  document.getElementById('zm-team').innerHTML = S.teams.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+
+  if (mode === 'edit') {
+    const z = S.zones.find(z => z.id === S.selectedId); if (!z) return;
+    document.getElementById('zm-label').value  = z.label || '';
+    document.getElementById('zm-team').value   = z.teamId || S.activeTeam;
+    document.getElementById('zm-status').value = z.status;
+  } else {
+    document.getElementById('zm-label').value  = '';
+    document.getElementById('zm-team').value   = S.activeTeam;
+    document.getElementById('zm-status').value = 'planned';
+  }
+  document.getElementById('zone-modal').classList.add('open');
+  setTimeout(() => document.getElementById('zm-label').focus(), 80);
+}
+
+function closeZoneModal() {
+  document.getElementById('zone-modal').classList.remove('open');
+  S.pendingOvr = null; setMode('select');
+}
+
+async function saveZone() {
+  const label  = document.getElementById('zm-label').value.trim();
+  const teamId = document.getElementById('zm-team').value;
+  const status = document.getElementById('zm-status').value;
+  const inp    = document.getElementById('zm-label');
+
+  if (!label) { inp.classList.add('error'); inp.focus(); inp.addEventListener('input',()=>inp.classList.remove('error'),{once:true}); return; }
+
+  const isEdit = !S.pendingOvr;
+
+  if (isEdit) {
+    const z = S.zones.find(z => z.id === S.selectedId); if (!z) return;
+    z.label = label; z.teamId = teamId; z.status = status;
+    trackOp(z.id);
+    if (db) await db.from('zones').update({ label, team_id:teamId, status }).eq('id', z.id);
+    if (z._ovr) z._ovr.setMap(null); if (z._marker) z._marker.setMap(null);
+    renderZone(z); selectItem(z.id,'zone');
+  } else {
+    const { type, ovr } = S.pendingOvr;
+    const path = ovr.getPath().getArray().map(p => ({ lat:p.lat(), lng:p.lng() }));
+    let id;
+    if (db) {
+      const { data } = await db.from('zones').insert({ type, path, label, team_id:teamId, status, notes:'' }).select('id').single();
+      id = data?.id;
+    } else {
+      id = crypto.randomUUID();
+    }
+    if (!id) { showToast('❌ Save failed — check Supabase connection'); closeZoneModal(); return; }
+    trackOp(id);
+    const zone = { id, type, path, label, teamId, status, notes:'', _ovr:null, _marker:null };
+    S.zones.push(zone); renderZone(zone);
+    S.pendingOvr = null;
+    showToast(`✅ "${label}" added!`);
+  }
+
+  document.getElementById('zone-modal').classList.remove('open');
+  setMode('select'); updateStats();
+}
+
+async function setStatus(status) {
+  const z = S.zones.find(z => z.id === S.selectedId); if (!z) return;
+  z.status = status;
+  trackOp(z.id);
+  if (db) await db.from('zones').update({ status }).eq('id', z.id);
+  if (z._ovr) z._ovr.setMap(null); if (z._marker) z._marker.setMap(null);
+  renderZone(z); selectItem(z.id,'zone'); updateStats();
+  showToast(status==='completed' ? '✅ Marked as done!' : '⚡ In progress!');
+}
+
+async function saveNotes() {
+  const notes = document.getElementById('inf-notes').value;
+  if (S.selectedType === 'zone') {
+    const z = S.zones.find(z => z.id === S.selectedId); if (!z) return;
+    z.notes = notes; trackOp(z.id);
+    if (db) await db.from('zones').update({ notes }).eq('id', z.id);
+  } else if (S.selectedType === 'pin') {
+    const p = S.pins.find(p => p.id === S.selectedId); if (!p) return;
+    p.notes = notes; trackOp(p.id);
+    if (db) await db.from('pins').update({ notes }).eq('id', p.id);
+  }
+}
+
+async function deleteSelected() {
+  if (!confirm('Delete this item?')) return;
+  if (S.selectedType === 'zone') {
+    const z = S.zones.find(z => z.id === S.selectedId); if (!z) return;
+    if (z._ovr) z._ovr.setMap(null); if (z._marker) z._marker.setMap(null);
+    if (db) await db.from('zones').delete().eq('id', z.id);
+    S.zones = S.zones.filter(oz => oz.id !== S.selectedId);
+  } else {
+    const p = S.pins.find(p => p.id === S.selectedId); if (!p) return;
+    if (p._marker) p._marker.setMap(null);
+    if (db) await db.from('pins').delete().eq('id', p.id);
+    S.pins = S.pins.filter(op => op.id !== S.selectedId);
+  }
+  closeInfo(); updateStats(); showToast('🗑️ Deleted');
+}
+
+// ══════════════════════════════════════════════════════════
+// PIN CRUD
+// ══════════════════════════════════════════════════════════
+function openPinModal() {
+  document.getElementById('pm-label').value = '';
+  document.getElementById('pm-notes').value = '';
+  document.getElementById('pm-team').innerHTML = S.teams.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+  document.getElementById('pm-team').value = S.activeTeam;
+  document.getElementById('pin-modal').classList.add('open');
+  setTimeout(() => document.getElementById('pm-label').focus(), 80);
+}
+
+function closePinModal() {
+  document.getElementById('pin-modal').classList.remove('open');
+  S.pendingPinLatLng = null; setMode('select');
+}
+
+async function savePin() {
+  const label  = document.getElementById('pm-label').value.trim();
+  const teamId = document.getElementById('pm-team').value;
+  const notes  = document.getElementById('pm-notes').value.trim();
+  const ll     = S.pendingPinLatLng; if (!ll) return;
+
+  let id;
+  if (db) {
+    const { data } = await db.from('pins').insert({ lat:ll.lat, lng:ll.lng, label, team_id:teamId, notes }).select('id').single();
+    id = data?.id;
+  } else { id = crypto.randomUUID(); }
+
+  if (!id) { showToast('❌ Save failed'); closePinModal(); return; }
+  trackOp(id);
+  const pin = { id, lat:ll.lat, lng:ll.lng, label, teamId, notes, _marker:null };
+  S.pins.push(pin); renderPin(pin);
+  document.getElementById('pin-modal').classList.remove('open');
+  S.pendingPinLatLng = null; setMode('select');
+  showToast('📍 Pin dropped!');
+}
+
+// ══════════════════════════════════════════════════════════
+// TEAMS
+// ══════════════════════════════════════════════════════════
+function renderTeams() {
+  document.getElementById('teams-list').innerHTML = S.teams.map(t => {
+    const total = S.zones.filter(z => z.teamId===t.id).length;
+    const done  = S.zones.filter(z => z.teamId===t.id && z.status==='completed').length;
+    return `<div class="team-row ${t.id===S.activeTeam?'active':''}" onclick="selectTeam('${t.id}')">
+      <div class="team-sw" style="background:${t.color}"></div>
+      <span class="team-nm">${t.name}</span>
+      <span class="team-ct">${done}/${total}</span>
+    </div>`;
+  }).join('');
+}
+
+function selectTeam(id) {
+  S.activeTeam = id; renderTeams();
+  if (S.mode !== 'select' && dm) setMode(S.mode);
+}
+
+function openTeamModal() {
+  document.getElementById('tm-name').value = '';
+  S.pickedColor = PALETTE[S.teams.length % PALETTE.length];
+  document.getElementById('tm-colors').innerHTML = PALETTE.map(c =>
+    `<div class="csw ${c===S.pickedColor?'sel':''}" style="background:${c}" id="csw-${c.replace('#','')}" onclick="pickColor('${c}')"></div>`
+  ).join('');
+  document.getElementById('team-modal').classList.add('open');
+  setTimeout(() => document.getElementById('tm-name').focus(), 80);
+}
+
+function pickColor(c) {
+  S.pickedColor = c;
+  document.querySelectorAll('.csw').forEach(el => el.classList.remove('sel'));
+  document.getElementById(`csw-${c.replace('#','')}`).classList.add('sel');
+}
+
+function closeTeamModal() { document.getElementById('team-modal').classList.remove('open'); }
+
+async function saveTeam() {
+  const name = document.getElementById('tm-name').value.trim();
+  const inp  = document.getElementById('tm-name');
+  if (!name) { inp.classList.add('error'); inp.focus(); inp.addEventListener('input', () => inp.classList.remove('error'), { once:true }); return; }
+  let id;
+  if (db) {
+    const { data } = await db.from('teams').insert({ name, color:S.pickedColor }).select('id').single();
+    id = data?.id;
+  } else { id = crypto.randomUUID(); }
+  if (!id) { showToast('❌ Save failed'); closeTeamModal(); return; }
+  trackOp(id);
+  S.teams.push({ id, name, color:S.pickedColor });
+  closeTeamModal(); renderTeams();
+  showToast(`👥 "${name}" created!`);
+}
+
+// ══════════════════════════════════════════════════════════
+// FILTER
+// ══════════════════════════════════════════════════════════
+function setFilter(f, el) {
+  S.filter = f;
+  document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  S.zones.forEach(z => {
+    const show = f==='all' || f===z.status;
+    const m    = show && map ? map : null;
+    z._ovr?.setMap(m); z._marker?.setMap(m);
+  });
+  // Pins only show when filter is 'all'
+  S.pins.forEach(p => p._marker?.setMap(f==='all' && map ? map : null));
+}
+
+// ══════════════════════════════════════════════════════════
+// STATS
+// ══════════════════════════════════════════════════════════
+function updateStats() {
+  const total  = S.zones.length;
+  const active = S.zones.filter(z => z.status==='in-progress').length;
+  const done   = S.zones.filter(z => z.status==='completed').length;
+  const pct    = total > 0 ? Math.round(done/total*100) : 0;
+  document.getElementById('s-total').textContent  = total;
+  document.getElementById('s-active').textContent = active;
+  document.getElementById('s-done').textContent   = done;
+  document.getElementById('hdr-stats').textContent = `${done} / ${total}`;
+  document.getElementById('hdr-fill').style.width  = pct + '%';
+  document.getElementById('hdr-pct').textContent   = pct + '%';
+  renderTeams();
+}
+
+// ══════════════════════════════════════════════════════════
+// SHARE LINK
+// ══════════════════════════════════════════════════════════
+function openShare() {
+  if (!S.cfg) { showToast('No credentials to share'); return; }
+  const encoded = btoa(JSON.stringify(S.cfg));
+  const url = `${location.origin}${location.pathname}#cfg=${encoded}`;
+  document.getElementById('share-url-display').textContent = url;
+  document.getElementById('share-modal').classList.add('open');
+}
+
+function copyShareLink() {
+  const url = document.getElementById('share-url-display').textContent;
+  navigator.clipboard.writeText(url).then(() => showToast('✅ Link copied!')).catch(() => showToast('Select the link and copy manually'));
+}
+
+// ══════════════════════════════════════════════════════════
+// EXPORT / IMPORT
+// ══════════════════════════════════════════════════════════
+function exportData() {
+  const data = {
+    zones: S.zones.map(({ id,type,path,label,teamId,status,notes }) => ({ id,type,path,label,teamId,status,notes })),
+    teams: S.teams.map(({ id,name,color }) => ({ id,name,color })),
+    pins:  S.pins.map(({ id,lat,lng,label,teamId,notes }) => ({ id,lat,lng,label,teamId,notes })),
+    exportedAt: new Date().toISOString()
+  };
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], { type:'application/json' })),
+    download: `leaflet-tracker-${new Date().toISOString().slice(0,10)}.json`
+  });
+  a.click(); URL.revokeObjectURL(a.href);
+  showToast('💾 Exported!');
+}
+
+function importData(e) {
+  const file = e.target.files[0]; if (!file) return;
+  const r = new FileReader();
+  r.onload = async ev => {
+    try {
+      const d = JSON.parse(ev.target.result);
+      // Optionally push to Supabase — for now just render locally
+      S.zones.forEach(z => { z._ovr?.setMap(null); z._marker?.setMap(null); });
+      S.pins.forEach(p => p._marker?.setMap(null));
+      S.zones = (d.zones || []).map(z => ({ ...z, _ovr:null, _marker:null }));
+      S.teams = d.teams || S.teams;
+      S.pins  = (d.pins  || []).map(p => ({ ...p, _marker:null }));
+      if (map) { renderAllZones(); renderAllPins(); }
+      renderTeams(); updateStats();
+      showToast('📂 Imported!');
+    } catch(_) { showToast('❌ Invalid file'); }
+  };
+  r.readAsText(file); e.target.value = '';
+}
+
+// ══════════════════════════════════════════════════════════
+// LIVE INDICATOR
+// ══════════════════════════════════════════════════════════
+function setLive(state) {
+  const el  = document.getElementById('live-dot');
+  const lbl = document.getElementById('live-lbl');
+  el.className = `${state}`;
+  el.id = 'live-dot';
+  const msgs = { live:'Live', off:'Offline', wait:'Connecting…' };
+  lbl.textContent = msgs[state] || state;
+}
+
+// ══════════════════════════════════════════════════════════
+// HELPERS
+// ══════════════════════════════════════════════════════════
+function centerOf(path) {
+  const lats = path.map(p => p.lat), lngs = path.map(p => p.lng);
+  return { lat:(Math.min(...lats)+Math.max(...lats))/2, lng:(Math.min(...lngs)+Math.max(...lngs))/2 };
+}
+
+function svgToDataUrl(svg) {
+  return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+}
+
+function zoneFromDB(r) {
+  return { id:r.id, type:r.type, path:r.path, label:r.label,
+    teamId:r.team_id, status:r.status, notes:r.notes||'', _ovr:null, _marker:null };
+}
+function pinFromDB(r) {
+  return { id:r.id, lat:r.lat, lng:r.lng, label:r.label||'',
+    teamId:r.team_id, notes:r.notes||'', _marker:null };
+}
+function teamFromDB(r) { return { id:r.id, name:r.name, color:r.color }; }
+
+// ══════════════════════════════════════════════════════════
+// TOAST
+// ══════════════════════════════════════════════════════════
+let _tt;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(_tt); _tt = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+// ══════════════════════════════════════════════════════════
+// SQL COPY
+// ══════════════════════════════════════════════════════════
+function copySql() {
+  navigator.clipboard.writeText(SQL_FULL).then(() => {
+    const btn = document.getElementById('copy-sql-btn');
+    btn.textContent = '✅ Copied!'; btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = '📋 Copy SQL'; btn.classList.remove('copied'); }, 2000);
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+// KEYBOARD SHORTCUTS
+// ══════════════════════════════════════════════════════════
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select')) return;
+  if (e.key==='Escape') { dm?.setOptions({drawingMode:null}); setMode('select'); closeInfo(); }
+  if (e.key==='s'||e.key==='S') setMode('street');
+  if (e.key==='a'||e.key==='A') setMode('area');
+  if (e.key==='p'||e.key==='P') setMode('pin');
+  if ((e.key==='Delete'||e.key==='Backspace') && S.selectedId) deleteSelected();
+});
+
+// ══════════════════════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════════════════════
+window.addEventListener('load', () => {
+  // Restore saved credentials
+  try {
+    const saved = localStorage.getItem('lt-cfg');
+    if (saved) {
+      const cfg = JSON.parse(atob(saved));
+      document.getElementById('sb-url').value = cfg.su || '';
+      document.getElementById('sb-key').value = cfg.sk || '';
+      document.getElementById('gm-key').value = cfg.gm || '';
+    }
+  } catch(e) {}
+
+  // Auto-launch from share link
+  checkHash();
+});
+</script>
+</body>
+</html>
